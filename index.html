@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Sales Assistant</title>
+<style>
+  :root { --ink:#14283c; --paper:#eef2f5; --panel:#fff; --accent:#0b6e69; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; display:grid; grid-template-columns:1fr 360px;
+         font:15px/1.55 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--paper); }
+  #report { height:100vh; }
+  #report iframe { border:0; }
+  aside { background:var(--panel); border-left:4px solid var(--accent); padding:24px; overflow:auto; }
+  h1 { font-size:22px; margin:0 0 16px; }
+  button { font:inherit; font-weight:600; width:100%; padding:11px; border:0; border-radius:6px;
+           background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #out { white-space:pre-wrap; margin-top:20px; }
+  input { font:inherit; width:100%; padding:10px; margin:24px 0 8px; border:1px solid #9aa9b6; border-radius:6px; }
+  #answer { white-space:pre-wrap; margin:12px 0 24px; }
+  a { color:var(--accent); margin-right:16px; }
+  @media (max-width:800px) { body { display:block; height:auto; } #report { height:60vh; } }
+</style>
+</head>
+<body>
+<main id="report">Loading report…</main>
+<aside>
+  <h1>AI Sales Assistant</h1>
+  <button id="go">Generate summary</button>
+  <div id="out" aria-live="polite">Get key findings and next actions from the live model.</div>
+  <input id="q" maxlength="300" aria-label="Your question" placeholder="Which category declined most?">
+  <button id="ask">Ask</button>
+  <div id="answer" aria-live="polite"></div>
+  <a href="/api/export/csv">Download CSV</a><a href="/api/export/md">Download Markdown</a>
+</aside>
+<script src="https://cdn.jsdelivr.net/npm/powerbi-client@2.23.1/dist/powerbi.min.js"></script>
+<script>
+const report = document.getElementById("report");
+const out = document.getElementById("out");
+const button = document.getElementById("go");
+
+async function call(url, options) {
+  const response = await fetch(url, options);
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error(text); }
+  if (!response.ok) throw new Error(data.detail);
+  return data;
+}
+
+call("/api/embed").then(info => {
+  const models = window["powerbi-client"].models;
+  report.textContent = "";
+  powerbi.embed(report, {
+    type: "report", id: info.reportId, embedUrl: info.embedUrl,
+    accessToken: info.token, tokenType: models.TokenType.Embed
+  });
+}).catch(error => { report.textContent = "Report did not load: " + error.message; });
+
+button.onclick = async () => {
+  button.disabled = true;
+  out.textContent = "Reading the model and writing the summary…";
+  try {
+    const data = await call("/api/summary", { method: "POST" });
+    out.textContent = data.summary.replace(/\*\*/g, "");
+  } catch (error) {
+    out.textContent = "Summary failed: " + error.message;
+  }
+  button.disabled = false;
+};
+
+const q = document.getElementById("q");
+const ask = document.getElementById("ask");
+const answer = document.getElementById("answer");
+ask.onclick = async () => {
+  if (q.value.trim().length < 3) { answer.textContent = "Type a question first."; return; }
+  ask.disabled = true;
+  answer.textContent = "Checking the numbers…";
+  try {
+    const data = await call("/api/ask", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q.value }) });
+    answer.textContent = data.answer.replace(/\*\*/g, "");
+  } catch (error) {
+    answer.textContent = "Question failed: " + error.message;
+  }
+  ask.disabled = false;
+};
+q.onkeydown = event => { if (event.key === "Enter" && !ask.disabled) ask.click(); };
+</script>
+</body>
+</html>
